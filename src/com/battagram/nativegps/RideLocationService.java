@@ -59,11 +59,13 @@ public class RideLocationService extends Service implements LocationListener {
     private long movingUntil = 0L;
     private long lastUploadAt = 0L;
     private JSONObject latestPayload;
-    private boolean locationRequested = false;
+    private boolean gpsRequested = false;
+    private boolean networkRequested = false;
 
     private final Runnable retryRunnable = new Runnable() {
         @Override public void run() {
             if (!prefs.getBoolean("online", false)) return;
+            startLocationUpdates();
             maybeUploadLatest();
             mainHandler.postDelayed(this, RETRY_MS);
         }
@@ -157,7 +159,6 @@ public class RideLocationService extends Service implements LocationListener {
     }
 
     private void startLocationUpdates() {
-        if (locationRequested) return;
         if (!hasLocationPermission()) {
             report("PERMISSION_REQUIRED", "Allow location permission, then go online again");
             prefs.edit().putBoolean("online", false).apply();
@@ -169,22 +170,17 @@ public class RideLocationService extends Service implements LocationListener {
             return;
         }
         try {
-            // Register for both providers; callbacks resume if GPS is enabled after service start.
-            if (locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) && !gpsRequested) {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, SAMPLE_MIN_TIME_MS, 0f, this, Looper.getMainLooper());
-                locationRequested = true;
-            }
-            if (locationManager.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) {
-                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, SAMPLE_MIN_TIME_MS, 0f, this, Looper.getMainLooper());
-                locationRequested = true;
-            }
-            if (!locationRequested) report("GPS_OFF", "No location provider is available");
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                gpsRequested = true;
                 Location lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 if (lastGps != null) onLocationChanged(lastGps);
-            } else {
-                report("GPS_OFF", "Turn on phone Location/GPS to share your live position");
             }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) && !networkRequested) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, SAMPLE_MIN_TIME_MS, 0f, this, Looper.getMainLooper());
+                networkRequested = true;
+            }
+            if (!gpsRequested) report("GPS_OFF", "Turn on phone Location/GPS to share your live position");
         } catch (SecurityException e) {
             report("PERMISSION_REQUIRED", e.getMessage());
         } catch (Exception e) {
@@ -193,10 +189,11 @@ public class RideLocationService extends Service implements LocationListener {
     }
 
     private void stopLocationUpdates() {
-        if (locationManager != null && locationRequested) {
+        if (locationManager != null && (gpsRequested || networkRequested)) {
             try { locationManager.removeUpdates(this); } catch (Exception ignored) { }
         }
-        locationRequested = false;
+        gpsRequested = false;
+        networkRequested = false;
     }
 
     @Override public void onLocationChanged(Location location) {
@@ -453,6 +450,7 @@ public class RideLocationService extends Service implements LocationListener {
 
     @Override public void onProviderEnabled(String provider) {
         report("GPS_READY", provider + " provider enabled");
+        startLocationUpdates();
     }
 
     @Override public void onProviderDisabled(String provider) {
@@ -468,6 +466,7 @@ public class RideLocationService extends Service implements LocationListener {
             // START_STICKY can restart the service after Android reclaims its process.
             report("SERVICE_RESTARTING", "Android stopped the process; restart requested");
         }
+        network.shutdown();
         super.onDestroy();
     }
 
