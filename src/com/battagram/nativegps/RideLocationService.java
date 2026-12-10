@@ -94,6 +94,20 @@ public class RideLocationService extends Service implements LocationListener {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        // A fresh GO ONLINE session must upload its first GPS fix immediately.
+        // Do not let a previous session's 2/5-minute throttle delay the new session.
+        boolean wasOnline = prefs.getBoolean("online", false);
+        if (!wasOnline) {
+            lastUploadAt = 0L;
+            latestPayload = null;
+            previousLocation = null;
+            movingUntil = 0L;
+            prefs.edit()
+                    .putLong("lastUploadAt", 0L)
+                    .remove("pendingPayload")
+                    .remove("pendingCapturedAt")
+                    .apply();
+        }
         prefs.edit().putBoolean("online", true).apply();
         try {
             startForegroundCompat();
