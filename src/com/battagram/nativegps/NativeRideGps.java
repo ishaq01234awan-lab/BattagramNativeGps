@@ -114,11 +114,8 @@ public class NativeRideGps extends AndroidNonvisibleComponent implements OnDestr
         Intent intent = new Intent(context, RideLocationService.class);
         intent.setAction(RideLocationService.ACTION_STOP);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent);
-            } else {
-                context.startService(intent);
-            }
+            // Stop is invoked from the visible app when the driver taps OFFLINE.
+            context.startService(intent);
         } catch (Exception e) {
             context.stopService(new Intent(context, RideLocationService.class));
             setStatus("STOP_REQUESTED", e.getMessage());
