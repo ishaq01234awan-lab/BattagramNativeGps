@@ -16,7 +16,6 @@ import com.google.appinventor.components.runtime.AndroidNonvisibleComponent;
 import com.google.appinventor.components.runtime.ComponentContainer;
 import com.google.appinventor.components.runtime.EventDispatcher;
 import com.google.appinventor.components.runtime.errors.PermissionException;
-import com.google.appinventor.components.runtime.util.OnDestroyListener;
 
 import org.json.JSONObject;
 
@@ -25,12 +24,11 @@ import org.json.JSONObject;
  * The JavaScript bridge supplies the same Firebase anonymous-auth identity used by the app.
  */
 @Extension(description = "Native foreground GPS service for Battagram Ride. Uploads the driver's live location directly to Firebase while online.")
-public class NativeRideGps extends AndroidNonvisibleComponent implements OnDestroyListener {
+public class NativeRideGps extends AndroidNonvisibleComponent {
     private static final String PREFS = "BattagramNativeGps";
     private static final String ACTION_EVENT = "com.battagram.nativegps.STATUS";
     private final Context context;
     private final android.content.SharedPreferences prefs;
-    private boolean receiverRegistered = false;
 
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override
@@ -53,8 +51,6 @@ public class NativeRideGps extends AndroidNonvisibleComponent implements OnDestr
         } else {
             context.registerReceiver(statusReceiver, filter);
         }
-        receiverRegistered = true;
-        form.registerForOnDestroy(this);
     }
 
     /** Stores the Firebase URL, API key, current UID and anonymous-auth refresh credentials. */
@@ -150,11 +146,4 @@ public class NativeRideGps extends AndroidNonvisibleComponent implements OnDestr
         EventDispatcher.dispatchEvent(this, "StatusChanged", status, message);
     }
 
-    @Override
-    public void onDestroy() {
-        if (receiverRegistered) {
-            try { context.unregisterReceiver(statusReceiver); } catch (Exception ignored) { }
-            receiverRegistered = false;
-        }
-    }
 }
