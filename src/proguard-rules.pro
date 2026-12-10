@@ -1,0 +1,2 @@
+-keep public class com.battagram.nativegps.RideLocationService { *; }
+-keep public class com.battagram.nativegps.NativeRideGps { *; }
