@@ -26,13 +26,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install Rush CLI
         uses: shreyashsaitwal/rush-cli@v2
       - name: Build extension
         run: rush build
       - name: Upload AIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: BattagramNativeGps-AIX
           path: out/*.aix
