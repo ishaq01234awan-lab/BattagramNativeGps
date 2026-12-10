@@ -95,6 +95,7 @@ public class NativeRideGps extends AndroidNonvisibleComponent {
         }
         Intent intent = new Intent(context, RideLocationService.class);
         intent.setAction(RideLocationService.ACTION_START);
+        intent.putExtra("forceImmediateUpload", true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent);
         } else {
