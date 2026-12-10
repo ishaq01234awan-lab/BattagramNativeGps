@@ -1,0 +1,39 @@
+name: Build Android Extension
+
+on:
+  push:
+    paths:
+      - 'rush.yml'
+      - 'src/**'
+      - 'assets/**'
+      - 'deps/**'
+      - 'res/**'
+      - '.github/workflows/build.yml'
+  pull_request:
+    paths:
+      - 'rush.yml'
+      - 'src/**'
+      - 'assets/**'
+      - 'deps/**'
+      - 'res/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install Rush CLI
+        uses: shreyashsaitwal/rush-cli@v2
+      - name: Build extension
+        run: rush build
+      - name: Upload AIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BattagramNativeGps-AIX
+          path: out/*.aix
+          if-no-files-found: error
