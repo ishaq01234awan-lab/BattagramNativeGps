@@ -97,7 +97,10 @@ public class RideLocationService extends Service implements LocationListener {
         // A fresh GO ONLINE session must upload its first GPS fix immediately.
         // Do not let a previous session's 2/5-minute throttle delay the new session.
         boolean wasOnline = prefs.getBoolean("online", false);
-        if (!wasOnline) {
+        boolean forceImmediateUpload = intent != null && intent.getBooleanExtra("forceImmediateUpload", false);
+        if (!wasOnline || forceImmediateUpload) {
+            // Every explicit tap on GO ONLINE starts with an immediate first upload.
+            // START_STICKY restarts (null intent) retain the normal 2/5-minute throttle.
             lastUploadAt = 0L;
             latestPayload = null;
             previousLocation = null;
@@ -278,12 +281,25 @@ public class RideLocationService extends Service implements LocationListener {
             return;
         }
         if (lastUploadAt <= 0L) lastUploadAt = prefs.getLong("lastUploadAt", 0L);
-        if (lastUploadAt > 0L && now - lastUploadAt < requiredInterval()) return;
+        if (lastUploadAt > 0L && now - lastUploadAt < requiredInterval()) {
+            long waitSeconds = Math.max(1L, (requiredInterval() - (now - lastUploadAt)) / 1000L);
+            report("UPLOAD_DEFERRED", "Next scheduled upload in " + waitSeconds + " seconds");
+            return;
+        }
         final JSONObject body;
         try { body = new JSONObject(latestPayload.toString()); }
         catch (Exception e) { return; }
-        if (!uploading.compareAndSet(false, true)) return;
-        network.execute(() -> uploadLocation(body));
+        if (!uploading.compareAndSet(false, true)) {
+            report("UPLOAD_QUEUED", "A location upload is already in progress");
+            return;
+        }
+        report("UPLOAD_STARTED", "Sending the latest GPS location to Firebase");
+        try {
+            network.execute(() -> uploadLocation(body));
+        } catch (Exception e) {
+            uploading.set(false);
+            report("UPLOAD_RETRY", "Could not start upload: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
     }
 
     private void uploadLocation(JSONObject payload) {
@@ -379,7 +395,10 @@ public class RideLocationService extends Service implements LocationListener {
             if (manager == null) return false;
             if (Build.VERSION.SDK_INT >= 23) {
                 android.net.Network network = manager.getActiveNetwork();
-                return network != null && manager.getNetworkCapabilities(network) != null;
+                if (network == null) return false;
+                android.net.NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false;
+                return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
             }
             NetworkInfo info = manager.getActiveNetworkInfo();
             return info != null && info.isConnected();
