@@ -98,7 +98,7 @@ public class RideLocationService extends Service implements LocationListener {
         try {
             startForegroundCompat();
         } catch (Exception e) {
-            report("FOREGROUND_ERROR", messageOf(e));
+            report("FOREGROUND_ERROR", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             prefs.edit().putBoolean("online", false).apply();
             stopSelf(startId);
             return START_NOT_STICKY;
