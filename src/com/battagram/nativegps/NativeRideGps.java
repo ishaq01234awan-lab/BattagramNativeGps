@@ -65,8 +65,8 @@ public class NativeRideGps extends AndroidNonvisibleComponent {
                 }
             }
             String category = config.optString("vehicleCategory", "");
-            if (!("Bike".equals(category) || "Car".equals(category))) {
-                throw new IllegalArgumentException("Vehicle category must be Bike or Car");
+            if (!isSupportedVehicleCategory(category)) {
+                throw new IllegalArgumentException("Unsupported vehicle category: " + category);
             }
             String databaseUrl = config.optString("databaseURL", "").replaceAll("/+$", "");
             config.put("databaseURL", databaseUrl);
@@ -135,6 +135,27 @@ public class NativeRideGps extends AndroidNonvisibleComponent {
     @SimpleProperty(description = "Latest native GPS service status message.")
     public String LastMessage() {
         return prefs.getString("lastMessage", "");
+    }
+
+    private static boolean isSupportedVehicleCategory(String value) {
+        if (value == null) return false;
+        switch (value.trim()) {
+            case "Bike":
+            case "Car":
+            case "Taxi":
+            case "Rickshaw":
+            case "Dyna":
+            case "Suzuki":
+            case "Jeep":
+            case "Van":
+            case "Coaster":
+            case "Truck":
+            case "Other":
+            case "Auto":
+                return true;
+            default:
+                return false;
+        }
     }
 
     private void setStatus(String status, String message) {
