@@ -4,7 +4,7 @@ This Rush 2 project builds a real MIT App Inventor `.aix` extension. The extensi
 
 ## Runtime bridge contract
 
-1. Call `Configure(configJson)` with JSON fields: `apiKey`, `databaseURL`, `uid`, `idToken`, `refreshToken`, `expiry` (milliseconds since epoch), `name`, `phone`, and `vehicleCategory` (`Bike` or `Car`).
+1. Call `Configure(configJson)` with JSON fields: `apiKey`, `databaseURL`, `uid`, `idToken`, `refreshToken`, `expiry` (milliseconds since epoch), `name`, `phone`, and `vehicleCategory` (`Bike`, `Car`, `Taxi`, `Rickshaw`, `Dyna`, `Suzuki`, `Jeep`, `Van`, `Coaster`, `Truck`, `Other`, or `Auto`).
 2. After Android location permission has been granted, call `Start()`.
 3. Call `Stop()` to stop sampling and remove `liveLocations/{uid}`.
 
