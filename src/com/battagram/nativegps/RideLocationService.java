@@ -242,8 +242,8 @@ public class RideLocationService extends Service implements LocationListener {
             JSONObject payload = new JSONObject();
             JSONObject config = new JSONObject(prefs.getString("config", "{}"));
             String category = config.optString("vehicleCategory", "");
-            if (!("Bike".equals(category) || "Car".equals(category))) {
-                report("CONFIG_ERROR", "Vehicle category must be Bike or Car");
+            if (!isSupportedVehicleCategory(category)) {
+                report("CONFIG_ERROR", "Unsupported vehicle category: " + category);
                 return null;
             }
             payload.put("latitude", location.getLatitude());
@@ -450,6 +450,27 @@ public class RideLocationService extends Service implements LocationListener {
     private void stopForegroundCompat() {
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);
+    }
+
+    private static boolean isSupportedVehicleCategory(String value) {
+        if (value == null) return false;
+        switch (value.trim()) {
+            case "Bike":
+            case "Car":
+            case "Taxi":
+            case "Rickshaw":
+            case "Dyna":
+            case "Suzuki":
+            case "Jeep":
+            case "Van":
+            case "Coaster":
+            case "Truck":
+            case "Other":
+            case "Auto":
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static String geohashForLocation(double latitude, double longitude, int precision) {
