@@ -48,7 +48,7 @@ public class RideLocationService extends Service implements LocationListener {
     private static final long MOVING_UPLOAD_MS = 120000L;
     private static final long STILL_UPLOAD_MS = 300000L;
     private static final long RETRY_MS = 30000L;
-    private static final float MAX_ACCURACY_METERS = 100.0f;
+    private static final float MAX_ACCURACY_METERS = 250.0f;
 
     private android.content.SharedPreferences prefs;
     private LocationManager locationManager;
@@ -217,7 +217,7 @@ public class RideLocationService extends Service implements LocationListener {
         if (location == null || !prefs.getBoolean("online", false)) return;
         float accuracy = location.hasAccuracy() ? location.getAccuracy() : 9999f;
         if (accuracy <= 0f || accuracy > MAX_ACCURACY_METERS) {
-            report("GPS_WEAK", "Waiting for GPS accuracy within 100 meters");
+            report("GPS_WEAK", "Waiting for GPS accuracy within 250 meters");
             return;
         }
         long now = System.currentTimeMillis();
