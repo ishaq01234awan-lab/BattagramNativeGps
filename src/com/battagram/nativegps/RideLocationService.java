@@ -181,7 +181,7 @@ public class RideLocationService extends Service implements LocationListener {
                 if (expiresAt > 0L && expiresAt < System.currentTimeMillis()) continue;
                 double lat = request.optDouble("latitude", Double.NaN);
                 double lng = request.optDouble("longitude", Double.NaN);
-                if (!Double.isFinite(lat) || !Double.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+                if (Double.isNaN(lat) || Double.isInfinite(lat) || Double.isNaN(lng) || Double.isInfinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
                 NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 if (manager == null || (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled())) {
                     report("NOTIFICATION_PERMISSION_REQUIRED", "Enable Battagram Ride notifications to receive passenger location requests");
