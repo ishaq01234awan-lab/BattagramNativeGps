@@ -16,6 +16,7 @@ import com.google.appinventor.components.runtime.AndroidNonvisibleComponent;
 import com.google.appinventor.components.runtime.ComponentContainer;
 import com.google.appinventor.components.runtime.EventDispatcher;
 import com.google.appinventor.components.runtime.errors.PermissionException;
+import com.google.appinventor.components.runtime.PermissionResultHandler;
 
 import org.json.JSONObject;
 
@@ -84,6 +85,17 @@ public class NativeRideGps extends AndroidNonvisibleComponent {
     /** Starts the foreground location service. Fine or coarse location must already be granted. */
     @SimpleFunction(description = "Starts the native foreground GPS service. Ask for location permission before calling this method.")
     public void Start() {
+        if (Build.VERSION.SDK_INT >= 33
+                && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            form.askPermission(Manifest.permission.POST_NOTIFICATIONS, new PermissionResultHandler() {
+                @Override public void HandlePermissionResponse(String permission, boolean granted) {
+                    if (!granted) {
+                        setStatus("NOTIFICATION_PERMISSION_REQUIRED",
+                                "Allow Battagram Ride notifications so passenger location alerts can appear while the app is closed");
+                    }
+                }
+            });
+        }
         if (context.checkCallingOrSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                 && context.checkCallingOrSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             throw new PermissionException(Manifest.permission.ACCESS_FINE_LOCATION);
