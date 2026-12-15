@@ -43,6 +43,7 @@ public class RideLocationService extends Service implements LocationListener {
     public static final String ACTION_STOP = "com.battagram.nativegps.STOP";
     private static final String PREFS = "BattagramNativeGps";
     private static final String CHANNEL_ID = "battagram_ride_live_location";
+    private static final String SHARE_CHANNEL_ID = "battagram_passenger_location_requests";
     private static final int NOTIFICATION_ID = 331529;
     private static final long SAMPLE_MIN_TIME_MS = 15000L;
     private static final long MOVING_UPLOAD_MS = 120000L;
@@ -54,6 +55,8 @@ public class RideLocationService extends Service implements LocationListener {
     private LocationManager locationManager;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
+    private final ExecutorService shareNetwork = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean pollingShareRequests = new AtomicBoolean(false);
     private final AtomicBoolean uploading = new AtomicBoolean(false);
     private Location previousLocation;
     private long movingUntil = 0L;
@@ -61,6 +64,18 @@ public class RideLocationService extends Service implements LocationListener {
     private JSONObject latestPayload;
     private boolean gpsRequested = false;
     private boolean networkRequested = false;
+
+    private final Runnable sharePollRunnable = new Runnable() {
+        @Override public void run() {
+            if (!prefs.getBoolean("online", false)) return;
+            try {
+                shareNetwork.execute(() -> pollPassengerLocationRequests());
+            } catch (Exception e) {
+                report("SHARE_POLL_ERROR", e.getMessage());
+            }
+            mainHandler.postDelayed(this, 15000L);
+        }
+    };
 
     private final Runnable retryRunnable = new Runnable() {
         @Override public void run() {
@@ -83,6 +98,7 @@ public class RideLocationService extends Service implements LocationListener {
             prefs.edit().putBoolean("online", false).apply();
             stopLocationUpdates();
             mainHandler.removeCallbacks(retryRunnable);
+            mainHandler.removeCallbacks(sharePollRunnable);
             stopForegroundCompat();
             deleteLiveLocationThenStop(startId);
             return START_NOT_STICKY;
@@ -123,8 +139,118 @@ public class RideLocationService extends Service implements LocationListener {
         startLocationUpdates();
         mainHandler.removeCallbacks(retryRunnable);
         mainHandler.postDelayed(retryRunnable, RETRY_MS);
+        mainHandler.removeCallbacks(sharePollRunnable);
+        mainHandler.post(sharePollRunnable);
         report("SERVICE_RUNNING", "Battagram Ride location service is active");
         return START_STICKY;
+    }
+
+    /**
+     * Checks the authenticated driver's own request queue while the foreground
+     * location service is alive. This works with the app process in the background
+     * or closed; it does not depend on WebView timers or an FCM token.
+     */
+    private void pollPassengerLocationRequests() {
+        if (!prefs.getBoolean("online", false) || !pollingShareRequests.compareAndSet(false, true)) return;
+        HttpURLConnection connection = null;
+        try {
+            JSONObject config = new JSONObject(prefs.getString("config", "{}"));
+            config = refreshTokenIfNeeded(config);
+            String uid = config.optString("uid", "");
+            String token = config.optString("idToken", "");
+            String base = config.optString("databaseURL", "").replaceAll("/+$", "");
+            if (uid.isEmpty() || token.isEmpty() || base.isEmpty() || !isNetworkAvailable()) return;
+            URL url = new URL(base + "/locationShareRequests/" + Uri.encode(uid) + ".json?auth=" + URLEncoder.encode(token, "UTF-8"));
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
+            int code = connection.getResponseCode();
+            String response = readResponse(connection, code);
+            connection.disconnect();
+            connection = null;
+            if (code == 404 || "null".equals(response.trim())) return;
+            if (code < 200 || code >= 300) throw new Exception("Location-share request read HTTP " + code + ": " + response);
+            JSONObject requests = new JSONObject(response);
+            java.util.Iterator<String> keys = requests.keys();
+            while (keys.hasNext() && prefs.getBoolean("online", false)) {
+                String passengerUid = keys.next();
+                JSONObject request = requests.optJSONObject(passengerUid);
+                if (request == null || !"pending".equalsIgnoreCase(request.optString("status", ""))) continue;
+                long expiresAt = request.optLong("expiresAt", 0L);
+                if (expiresAt > 0L && expiresAt < System.currentTimeMillis()) continue;
+                double lat = request.optDouble("latitude", Double.NaN);
+                double lng = request.optDouble("longitude", Double.NaN);
+                if (!Double.isFinite(lat) || !Double.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+                NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (manager == null || (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled())) {
+                    report("NOTIFICATION_PERMISSION_REQUIRED", "Enable Battagram Ride notifications to receive passenger location requests");
+                    return;
+                }
+                showPassengerLocationNotification(manager, passengerUid, request, lat, lng);
+                JSONObject patch = new JSONObject();
+                patch.put("status", "received");
+                patch.put("driverReceivedAt", new JSONObject().put(".sv", "timestamp"));
+                URL updateUrl = new URL(base + "/locationShareRequests/" + Uri.encode(uid) + "/" + Uri.encode(passengerUid) + ".json?auth=" + URLEncoder.encode(token, "UTF-8"));
+                HttpURLConnection update = (HttpURLConnection) updateUrl.openConnection();
+                update.setRequestMethod("PATCH");
+                update.setConnectTimeout(10000);
+                update.setReadTimeout(10000);
+                update.setDoOutput(true);
+                update.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream output = update.getOutputStream()) {
+                    output.write(patch.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int updateCode = update.getResponseCode();
+                String updateResponse = readResponse(update, updateCode);
+                update.disconnect();
+                if (updateCode < 200 || updateCode >= 300) throw new Exception("Location-share acknowledgement HTTP " + updateCode + ": " + updateResponse);
+                report("PASSENGER_LOCATION_RECEIVED", "A passenger shared their location. Tap the notification to open the map.");
+            }
+        } catch (Exception e) {
+            report("SHARE_POLL_ERROR", e.getMessage());
+        } finally {
+            if (connection != null) connection.disconnect();
+            pollingShareRequests.set(false);
+        }
+    }
+
+    private void showPassengerLocationNotification(NotificationManager manager, String passengerUid,
+            JSONObject request, double latitude, double longitude) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(SHARE_CHANNEL_ID,
+                    "Passenger location requests", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("Alerts drivers when a passenger shares their current location");
+            channel.enableVibration(true);
+            manager.createNotificationChannel(channel);
+        }
+        String passengerName = request.optString("passengerName", "Passenger");
+        String passengerPhone = request.optString("passengerPhone", "");
+        String text = passengerPhone.isEmpty()
+                ? passengerName + " shared a location. Tap to view."
+                : passengerName + " (" + passengerPhone + ") shared a location. Tap to view.";
+        Uri mapUri = Uri.parse(String.format(Locale.US,
+                "https://www.google.com/maps/search/?api=1&query=%.7f,%.7f", latitude, longitude));
+        Intent mapIntent = new Intent(Intent.ACTION_VIEW, mapUri);
+        mapIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int requestCode = 450000 + (passengerUid.hashCode() & 0x000FFFFF);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent contentIntent = PendingIntent.getActivity(this, requestCode, mapIntent, flags);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, SHARE_CHANNEL_ID)
+                : new Notification.Builder(this);
+        Notification notification = builder
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentTitle("Battagram Ride: Passenger location")
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(contentIntent)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .build();
+        manager.notify(requestCode, notification);
     }
 
     private void startForegroundCompat() {
@@ -515,12 +641,14 @@ public class RideLocationService extends Service implements LocationListener {
 
     @Override public void onDestroy() {
         mainHandler.removeCallbacks(retryRunnable);
+        mainHandler.removeCallbacks(sharePollRunnable);
         stopLocationUpdates();
         if (prefs != null && prefs.getBoolean("online", false)) {
             // START_STICKY can restart the service after Android reclaims its process.
             report("SERVICE_RESTARTING", "Android stopped the process; restart requested");
         }
         network.shutdown();
+        shareNetwork.shutdown();
         super.onDestroy();
     }
 
